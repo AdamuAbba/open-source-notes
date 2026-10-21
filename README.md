@@ -8,8 +8,8 @@ My notes, write-ups, and tutorials from learning Bitcoin, Lightning, and Bitcoin
 
 - [Bitcoin: A Dummy's Technical Guide to the Bitcoin Ecosystem, Part 1 (Introduction)](./bitcoin/bitcoin-a-dummys-technical-guide-to-the-bitcoin-ecosystem-part-1-introduction.md)
 - [Bitcoin: A Dummy's Technical Guide to the Bitcoin Ecosystem, Part 2 (Addresses)](./bitcoin/bitcoin-a-dummys-technical-guide-to-the-bitcoin-ecosystem-part-2-addresses.md)
-- [HD Wallets: A Breakdown of HD Wallets Illustrated via a Mini Rust App](./bitcoin/hd-wallets-a-breakdown-of-hd-wallets-illustrated-via-a-mini-rust-app.md)
-- [Wallet Descriptors](./bitcoin/wallet-descriptors.md)
+- [HD Wallets: A Breakdown of HD Wallets Illustrated via a Mini Rust App](./bitcoin/hd-wallets-a-breakdown-of-hd-wallets-illustrated-via-a-mini-rust-app/companion-article.md)
+- [Wallet Descriptors](./bitcoin/wallet-descriptors/companion-article.md)
 
 ---
 
@@ -23,12 +23,6 @@ My notes, write-ups, and tutorials from learning Bitcoin, Lightning, and Bitcoin
 
 ## payjoin
 
-- [Payjoin Part 1 — BIP 78: When the Receiver Chips In](./payjoin/payjoin-part-1-bip-78-synchronous-payjoin-v1.md)
-- [Payjoin Part 2 — BIP 77: Payjoin Without a Server](./payjoin/payjoin-part-2-bip-77-async-payjoin-v2.md)
+- [Payjoin Part 1: BIP 78, When the Receiver Chips In](./payjoin/payjoin-part-1-bip-78-synchronous-payjoin-v1.md)
+- [Payjoin Part 2: BIP 77, Payjoin Without a Server](./payjoin/payjoin-part-2-bip-77-async-payjoin-v2.md)
 - [Receive an Async Payjoin Using Rust Payjoin](./payjoin/receive-an-async-payjoin-using-rust-payjoin/companion-article.md)
-
----
-
-## polar
-
-_Coming soon._

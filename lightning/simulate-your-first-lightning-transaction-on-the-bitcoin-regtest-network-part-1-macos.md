@@ -1,32 +1,19 @@
-# Objective
+# Simulate Your First Lightning Transaction on the Bitcoin Regtest Network, Part 1 (macOS)
 
+## Objective
 
 The goal of this article is to help you
 
-- configure the Bitcoin environment
-- create a Bitcoin wallet
-- create an address, give it a label
+- configure a Bitcoin node for regtest
+- create a Bitcoin wallet and a labelled address
 - mine some blocks to that address
-- configure two Lightening nodes
+- configure two Lightning nodes
 
-# Introduction
+## Requirements
 
-When I recently started my journey in Bitcoin development, I felt so overwhelmed by the resources online mainly because I found out that certain information where either left out or now deprecated. so I was inspired to write my take on this topic because it confused me the most.
+- [bitcoind](https://github.com/bitcoin/bitcoin) and [lnd](https://github.com/lightningnetwork/lnd) installed
 
-# Requirements
-
-To be able to follow along, you must have both [bitcoind](https://github.com/bitcoin/bitcoin) and [lnd](https://github.com/lightningnetwork/lnd) installed.
-
-Below are two articles that helped me through this topic's installation, setup, and research phases.
-
-Their work heavily inspires this article and has made use of references appropriately.
-
-| Author                                                                                                              | Article                                                                                                                                                                              | Study flow   |
-| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
-| [Peter Tyonum](https://dev.to/tvpeter)                                                                              | [How to Setup Bitcoin Core and Lightning Network Node Developer Environment](https://dev.to/tvpeter/how-to-setup-bitcoin-core-and-lightning-network-node-developer-environment-3lil) | Start here   |
-| [Michael Goldstein](https://medium.com/@bitstein?source=post_page-----ab967167594a--------------------------------) | [Setting Up a Bitcoin/Lightning Network Test Environment](https://medium.com/@bitstein/setting-up-a-bitcoin-lightning-network-test-environment-ab967167594a)                         | Go here next |
-
-**My system specs**
+### My system specs
 
 - Machine: MacBook Pro
 - Operating System: macOS Monterey
@@ -35,46 +22,68 @@ Their work heavily inspires this article and has made use of references appropri
 - Editor: Neovim
 - Package Manager: [Homebrew](https://brew.sh/)
 
-**The boring but very important stuff**
+## Introduction
 
-Before we get to copying and pasting stuff into our terminal(the fun part), let's look at what the internet has to say about the following:
+When I started out in Bitcoin development, the guides online overwhelmed me: some skipped steps, and some used commands that had since been deprecated. This series is the guide I wish I'd had.
 
-1. The lightning network and how it interacts with the Bitcoin network
-2. The various Bitcoin network modes.
+Over three parts, we'll run a private Bitcoin network on your laptop, start two Lightning nodes on top of it and send a payment between them. This part sets up the Bitcoin side and configures both Lightning nodes.
 
-> "The Lightning Network is a second-layer protocol built on top of the Bitcoin blockchain. It enables faster and cheaper transactions by creating off-chain payment channels between users. These channels allow multiple transactions to occur without needing to be recorded on the main Bitcoin blockchain. Instead, only the opening and closing transactions of the channel are settled on the blockchain. This interaction reduces congestion on the Bitcoin network and enables microtransactions with almost instant settlement times."
+## How Lightning sits on top of Bitcoin
 
-**The Bitcoin testnet network mode**
+Lightning is a second layer on top of Bitcoin. Two people lock coins into a payment channel with one on-chain transaction, pay each other as many times as they like off-chain, and settle the final balances with one more on-chain transaction. Everything in between skips the blockchain, which is why it's fast and cheap.
 
-> _"It’s a public test blockchain where the bitcoin does not have a real-world value that works similarly to the mainnet blockchain. In this way, it is safe to test out some functionality."_ **_source:_** [**_https://studygroup.moralis.io/_**](https://studygroup.moralis.io/t/bitcoin-testnet-vs-regtest-reading-assignment/7914/2#:~:text=Apr%20%2719-,What%20is%20testnet%20in%20Bitcoin,-%3F%0Ait%E2%80%99s%20a)
+Each Lightning node leans on a Bitcoin node to see the blockchain. Here's what we'll have running by the end of this series:
 
-**The Bitcoin regtest network mode** (this is the mode we are going to be using)
-
-> \*"Regtest (regression test) mode creates a local private blockchain where you can adjust the parameters to what you want. You usually use this when it is not needed to communicate with other peers and blocks. An example of what you can do with the parameters is you can create blocks instantly"\***_Source:_** [**_https://studygroup.moralis.io/_**](https://studygroup.moralis.io/t/bitcoin-testnet-vs-regtest-reading-assignment/7914/2#:~:text=Apr%20%2719-,What%20is%20testnet%20in%20Bitcoin,-%3F%0Ait%E2%80%99s%20a)
-
-**The Bitcoin signet network mode**
-
-> \*"Signet is a proposed new test network parallel to the Bitcoin network. Like testnet and regtest, developers would use signet as a testing environment. Unlike the Bitcoin mainnet or the other test networks, signet would use digital signatures to validate blocks, not a Proof-of-Work system."\***_Source:_** [**_https://river.com/_**](https://river.com/learn/terms/s/signet/#:~:text=Signet%20is%20a%20proposed%20new%20test%20network%20parallel%20to%20the%20Bitcoin%20network.%20Like%20testnet%20and%20regtest%2C%20signet%20would%20be%20used%20by%20developers%20as%20a%20testing%20environment.%20Unlike%20the%20Bitcoin%20mainnet%20or%20the%20other%20test%20networks%2C%20signet%20would%20use%20digital%20signatures%20to%20validate%20blocks%2C%20not%20a%20Proof%2Dof%2DWork%20system.)
-
-> Quick note: that quote is a few years old; signet has been live since 2021.
-
-**Now to the good stuff:**
-
-**Configuring our Bitcoin environment**
-
-**Step 1a**
-
-This part is very important. if you have gone over the [Setting Up a Bitcoin/Lightning Network Test Environment](https://medium.com/@bitstein/setting-up-a-bitcoin-lightning-network-test-environment-ab967167594a) as I suggested above you would realize that the author manually created a `bitcoin.conf` but we'll be using the one at `/Users/user/Library/Application Support/Bitcoin/bitcoin.conf` auto-generated while installing bitcoin core.
-
-now let's open up the autogenerated `bitcoin.conf` file with our text editor
-
-```plaintext
-nvim "/Users/user/Library/Application Support/Bitcoin/bitcoin.conf"
+```text
+┌─────────────────────────────────────┐
+│ bitcoind (regtest)                  │
+│ RPC  127.0.0.1:18443                │
+│ ZMQ  blocks :28332   txs :28333     │
+└────────┬──────────────────────┬─────┘
+         │                      │
+         │ RPC + ZMQ            │ RPC + ZMQ
+         ▼                      ▼
+┌────────────────┐     ┌────────────────┐
+│ lnd1           │     │ lnd2           │
+│ p2p     9735   │◀───▶│ p2p     9734   │
+│ gRPC   10009   │     │ gRPC   11009   │
+│ REST    8080   │     │ REST    8180   │
+└────────────────┘     └────────────────┘
+                p2p: peers connect in Part 3
 ```
 
-Add these settings below
+`bitcoind` answers questions over RPC and announces new blocks and transactions over ZMQ, so both Lightning nodes hear about them right away. lnd2 gets its own ports because both nodes share one machine.
 
-```plaintext
+## Bitcoin network modes
+
+Bitcoin can run on four networks:
+
+```text
+┌─────────┬────────────────────────────────────┬──────────────────────┐
+│ network │ what it is                         │ new blocks come from │
+├─────────┼────────────────────────────────────┼──────────────────────┤
+│ mainnet │ the real network, real BTC         │ proof of work        │
+│ testnet │ public test chain, coins are free  │ proof of work        │
+│ signet  │ public test chain, live since 2021 │ designated signers   │
+│ regtest │ private chain on your own machine  │ you, on demand       │
+└─────────┴────────────────────────────────────┴──────────────────────┘
+```
+
+We'll use regtest: nobody else is on it, and one command mines as many blocks as we want.
+
+## Configuring the Bitcoin node
+
+On macOS, Bitcoin Core reads its settings from `~/Library/Application Support/Bitcoin/bitcoin.conf`. Installing Bitcoin Core doesn't create this file, so create it if it isn't there yet.
+
+**command:**
+
+```zsh
+nvim ~/Library/Application\ Support/Bitcoin/bitcoin.conf
+```
+
+Add these settings:
+
+```ini
 # Daemon Options
 server=1
 daemon=1
@@ -101,43 +110,49 @@ zmqpubhashtx=tcp://127.0.0.1:28332
 zmqpubhashblock=tcp://127.0.0.1:28332
 ```
 
-Now, you can run your Bitcoin node service and the following commands from the terminal. Ensure your Bitcoin backend is all set and ready to run your lightning network.
+Now start the node and work through the commands below. I've shortened some of the outputs.
 
-Take note of the corresponding outputs to make sure you're on the right track. please note that I have truncated some outputs.
+### Start bitcoind
 
-_Start bitcoin service_
+**command:**
 
-```plaintext
-$ bitcoind
+```zsh
+bitcoind
 ```
 
-**Output:**
+**output:**
 
-```plaintext
+```zsh
 Bitcoin Core starting
 ```
 
-_ensure you are on regtest_
+### Make sure we're on regtest
 
-```plaintext
-$ bitcoin-cli  getblockchaininfo
+**command:**
+
+```zsh
+bitcoin-cli getblockchaininfo
 ```
 
 **output:**
 
 ```json
 {
-  "chain": "regtest",  // just making sure we are on the 'regtest' network
+  "chain": "regtest",
   "blocks": 526,
   "headers": 526,
 ...
 }
 ```
 
-_create a Bitcoin wallet_
+`"chain": "regtest"` is the line that matters. Your block count will be lower on a fresh chain.
 
-```plaintext
-$ bitcoin-cli createwallet "my_first_regtest_wallet"
+### Create a wallet
+
+**command:**
+
+```zsh
+bitcoin-cli createwallet "my_first_regtest_wallet"
 ```
 
 **output:**
@@ -148,33 +163,32 @@ $ bitcoin-cli createwallet "my_first_regtest_wallet"
 }
 ```
 
-_Create an address (we'll be generating a_ `legacy` address)
+### Create an address and label it
 
-> **Quick note:** a legacy address is the original Bitcoin address format. On mainnet they start with `1` (on regtest, `m` or `n`). They still work, but newer SegWit addresses are cheaper to use. The empty `""` in the command is the address label, which we set next.
+> Quick note: a legacy address is the original Bitcoin address format. On mainnet they start with `1` (on regtest, `m` or `n`). They still work, but newer SegWit addresses are cheaper to use. The empty `""` in the command is the address label, which we set next.
 
-```plaintext
-$ bitcoin-cli getnewaddress "" legacy
+**command:**
+
+```zsh
+bitcoin-cli getnewaddress "" legacy
 ```
 
-**output**
+**output:**
 
-```plaintext
-mhF5zQHNn7wzaaQTpzRmtsNgPgFF94fxeY  // yours will be different
+```zsh
+mhF5zQHNn7wzaaQTpzRmtsNgPgFF94fxeY
 ```
 
-_Assign a label to the address generated above to make it easy to identify it_
+Yours will be different. Now give it a label so it's easy to spot:
 
-```plaintext
- $ bitcoin-cli setlabel "mhF5zQHNn7wzaaQTpzRmtsNgPgFF94fxeY" "my_first_address"
+**command:**
+
+```zsh
+bitcoin-cli setlabel "mhF5zQHNn7wzaaQTpzRmtsNgPgFF94fxeY" "my_first_address"
+bitcoin-cli listreceivedbyaddress 1 true
 ```
 
-_get a list of all our generated addresses_
-
-```plaintext
- $ bitcoin-cli listreceivedbyaddress 1 true
-```
-
-**output**
+**output:**
 
 ```json
 [
@@ -188,19 +202,21 @@ _get a list of all our generated addresses_
 ]
 ```
 
-_Mine some block to the address (This is important)_
+### Mine 101 blocks to the address
 
-> **Quick note:** I faced a sticky issue when trying to run my `lncli commands` and so after doing some research found a solution which was basically to generate some blocks check here to know more about the issue [https://github.com/lightningnetwork/lnd/issues/1177#issuecomment-1100012559](https://github.com/lightningnetwork/lnd/issues/1177#issuecomment-1100012559)
+A block reward can only be spent once 100 more blocks sit on top of it. Mining 101 blocks makes the first reward spendable. lnd also needs a few blocks before its commands work; see [lnd issue #1177](https://github.com/lightningnetwork/lnd/issues/1177#issuecomment-1100012559).
 
-```plaintext
- $  bitcoin-cli generatetoaddress 101 "mhF5zQHNn7wzaaQTpzRmtsNgPgFF94fxeY"
+**command:**
+
+```zsh
+bitcoin-cli generatetoaddress 101 "mhF5zQHNn7wzaaQTpzRmtsNgPgFF94fxeY"
 ```
 
-**output**
+**output:**
 
 ```json
 [
-   "461c729e6afecd371a5dac52aa06955fbcaa41688b67d1130887a761ab972064",
+  "461c729e6afecd371a5dac52aa06955fbcaa41688b67d1130887a761ab972064",
   "793c537c37a6cea487b762fdb2ca0af6bf15797f5f8f9847fe07dcf982cdc6b4",
   "422a76fd34cbf65743416f1e256129935c04cd40cb81a80c891e28425f78974d",
   "1a987221c802116c70c18b2cdd1233ec906c0800835eac3fe9e489b17d911ce8",
@@ -208,13 +224,15 @@ _Mine some block to the address (This is important)_
 ]
 ```
 
-_Check our wallet info_
+### Check the wallet
 
-```plaintext
-$ bitcoin-cli getwalletinfo
+**command:**
+
+```zsh
+bitcoin-cli getwalletinfo
 ```
 
-**Output**
+**output:**
 
 ```json
 {
@@ -241,22 +259,24 @@ $ bitcoin-cli getwalletinfo
 }
 ```
 
-On a fresh chain you'll see a `balance` of 50 and `immature_balance` of 5000; mine were higher because I'd mined more blocks.
+On a fresh chain you'll see a `balance` of 50 (one mature reward) and an `immature_balance` of 5000 (the other 100 rewards); mine were higher because I'd mined more blocks.
 
-**Configuring two LND nodes**
+## Configuring two LND nodes
 
-**Step 1a**
+### Create a folder for each node
 
-we'll be creating a base or root directory called `.lnd` using the [mkdir](https://phoenixnap.com/kb/create-directory-linux-mkdir-command#:~:text=The%20mkdir%20command%20in%20Linux/Unix%20is%20a%20command%2Dline%20utility%20that%20allows%20users%20to%20create%20new%20directories.%20mkdir%20stands%20for%20%22make%20directory.%22) Linux command. please note that this directory can be named anything you wish same
+**command:**
 
-```plaintext
-$ mkdir -p ~/.lnd/.lnd1
-$ mkdir -p ~/.lnd/.lnd2
+```zsh
+mkdir -p ~/.lnd/.lnd1
+mkdir -p ~/.lnd/.lnd2
 ```
 
-Create a configuration file and add the settings below then save it as lnd.conf in the .lnd1 directory.
+### Configure lnd1
 
-```plaintext
+Save these settings as `lnd.conf` in the `.lnd1` folder. lnd1 keeps lnd's default ports:
+
+```ini
 [Bitcoin]
 
 bitcoin.regtest=1
@@ -271,11 +291,11 @@ bitcoind.zmqpubrawblock=tcp://127.0.0.1:28332
 bitcoind.zmqpubrawtx=tcp://127.0.0.1:28333
 ```
 
-**Step 1b**
+### Configure lnd2
 
-Now just like in step 1a above, Create a configuration file add the settings below, and then save it as lnd.conf in the .lnd2 directory.
+Save these settings as `lnd.conf` in the `.lnd2` folder. The `[Application Options]` block moves lnd2 onto the ports from the diagram, so the two nodes don't fight over the same ones:
 
-```plaintext
+```ini
 [Application Options]
 
 listen=0.0.0.0:9734
@@ -296,22 +316,21 @@ bitcoind.zmqpubrawblock=tcp://127.0.0.1:28332
 bitcoind.zmqpubrawtx=tcp://127.0.0.1:28333
 ```
 
-> \*\*Quick note: \*\* Notice that the config above has different ports and settings for network, RPC, and REST connections configured. well, to mention a few reasons:
+> Quick note: both nodes must run on the same network, regtest here, or they can't pay each other.
 
-- Each LND instance needs to listen on different ports to avoid conflicts.
-- You might want `lnd1` and `lnd2` to use different wallets or have different wallet configurations. \_ You might configure different network settings for each LND instance. For example, one might be configured to run on the `Bitcoin mainnet` while the other runs on the `Bitcoin testnet` but note that it is required that you run the two LN nodes on the same network for the sake of running transactions between them
+### Add shell aliases
 
-**Step 2**
+Open `~/.zshrc`:
 
-lastly, let's configure some aliases so let's open up `~/.zshrc` with our favourite text editor once again
+**command:**
 
-```plaintext
+```zsh
 nvim ~/.zshrc
 ```
 
-Now add this to the bottom.
+Add this to the bottom, then run `source ~/.zshrc`. `lncli2` needs `--rpcserver` because lnd2's gRPC port isn't the default:
 
-```plaintext
+```zsh
 # local variables
 export LND1_DIR="$HOME/.lnd/.lnd1"
 export LND2_DIR="$HOME/.lnd/.lnd2"
@@ -326,12 +345,13 @@ alias lnd2="lnd --lnddir=$LND2_DIR";
 alias lncli2="lncli -n regtest --lnddir=$LND2_DIR --rpcserver=localhost:11009"
 ```
 
----
+## Conclusion
 
-_This is the end of the first part of the series. we'll be going over some preliminary setup and configuration for a successful transaction between 2 lightning nodes in the next part_
+Feeling rushed? Don't worry, it took me close to a week to understand this, so it's fine if it hasn't all clicked yet. You now have a regtest node with 50 spendable BTC and two configured Lightning nodes. In [Part 2](./simulate-your-first-lightning-transaction-on-the-bitcoin-regtest-network-part-2-macos.md), we'll start both nodes and fund lnd1's wallet.
 
----
+## Useful links
 
-**Conclusion**
-
-you feel rushed, don't you? Don't worry It took me close to a week to understand this so it's fine if you don't entirely get what's going on for now. check out some of these useful links below [chainquery: bitcoin-cli documentation](https://chainquery.com/bitcoin-cli)
+- [Bitcoin Core: bitcoin.conf configuration file](https://github.com/bitcoin/bitcoin/blob/master/doc/bitcoin-conf.md)
+- [lnd: sample-lnd.conf](https://github.com/lightningnetwork/lnd/blob/master/sample-lnd.conf)
+- [chainquery: bitcoin-cli documentation](https://chainquery.com/bitcoin-cli)
+- Inspired by [Peter Tyonum](https://github.com/tvpeter): [How to Setup Bitcoin Core and Lightning Network Node Developer Environment](https://dev.to/tvpeter/how-to-setup-bitcoin-core-and-lightning-network-node-developer-environment-3lil) (start here), and [Michael Goldstein](https://github.com/bitstein): [Setting Up a Bitcoin/Lightning Network Test Environment](https://medium.com/@bitstein/setting-up-a-bitcoin-lightning-network-test-environment-ab967167594a) (go here next)

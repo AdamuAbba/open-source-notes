@@ -1,39 +1,48 @@
-### Objective
+# Simulate Your First Lightning Transaction on the Bitcoin Regtest Network, Part 3 (macOS)
+
+## Objective
 
 The goal of this article is to help you
 
-- Connect the lightning nodes to form a peer
-- Open a payment channel between `lnd1` and `lnd2` nodes
-- Add some confirmations to the block that the channel opening transaction was mined on
-- Check the list of channels to ensure our channel is ready and funded
-- Create an invoice on `lnd2`
-- inspect the invoice created above from `lnd1`
-- Pay or satisfy the invoice created by `lnd2` via `lnd1`
-- Close the payment channels, kill both Bitcoin and lightning daemons
-- Celebrate the success of this tutorial with a cold bottle of beer.
+- connect the two Lightning nodes as peers
+- open a payment channel from `lnd1` to `lnd2` and confirm it
+- create an invoice on `lnd2` and inspect it from `lnd1`
+- pay the invoice from `lnd1`
+- close the channel and shut everything down
+- celebrate with a cold bottle of beer
 
-### Introduction
+## Requirements
 
-Hey there, welcome to the final part of this 3 part series on simulating your first lightning transaction.
+- Read [Part 1](./simulate-your-first-lightning-transaction-on-the-bitcoin-regtest-network-part-1-macos.md) and [Part 2](./simulate-your-first-lightning-transaction-on-the-bitcoin-regtest-network-part-2-macos.md) first
+- `bitcoind` running on regtest, and both `lnd1` and `lnd2` running with their wallets created, as Part 2 leaves them
 
-If you are as happy as I am to finally wrap up the series, let's get right to it....
+## Introduction
 
-### Prerequisites
+Welcome to the final part of the series. If you're as happy as I am to finally send a Lightning payment, let's get right to it. A channel's capacity is fixed when it opens: 100,000 sats here. Payments don't change the capacity; they move liquidity between the two balances. Seen from `lnd1`, that's its `local_balance` and `lnd2`'s `remote_balance`. Here's how they move at each step, with the real numbers from this article:
 
-To be successful in this tutorial in case if you haven't already gone through the previous parts leading up to this one, ensure you;
+```text
+1. openchannel 100,000        on-chain: funding tx 0e5e4d4f...
+┌────────────────────────────┬────────────────────────────┐
+│ local (lnd1): 96,530       │ remote (lnd2): 0           │
+└────────────────────────────┴────────────────────────────┘
+  capacity 100,000 = 96,530 + 3,140 commit fee + 330 anchor
 
-- checkout [Part 1](https://shyxperience.hashnode.dev/simulate-your-first-lightning-transaction-on-the-bitcoin-regtest-network-part-1-macos)
-- checkout [Part 2](https://shyxperience.hashnode.dev/simulate-your-first-lightning-transaction-on-the-bitcoin-regtest-network-part-2-macos)
-- Have a running Bitcoin network daemon (on regtest)
-- Have two active and running lightning node instances as lnd1 and lnd2
+2. payinvoice 50,000          off-chain: new commitment tx, fee 0
+┌────────────────────────────┬────────────────────────────┐
+│ local (lnd1): 46,530       │ remote (lnd2): 50,000      │
+└────────────────────────────┴────────────────────────────┘
+  capacity unchanged; commit fee 2,810 + two 330 anchors
 
-If the above prerequisites list has been satisfied then you can proceed beyond this point.
+3. closeallchannels           on-chain: closing tx 9b9e88ee...
+┌────────────────────────────┬────────────────────────────┐
+│ local ▶ lnd1's wallet      │ remote ▶ lnd2's wallet     │
+└────────────────────────────┴────────────────────────────┘
+  lnd2 receives 50,000; lnd1, the opener, pays the closing fee
+```
 
-### Connect the lightning nodes to form a peer
+## Connect the nodes as peers
 
-Now that both of our nodes are ready for some action, we need to connect them to form a `peer-to-peer` network this would enable our nodes to communicate with each other on the network by opening and closing channels.
-
-From `lnd1` run
+Right now `lnd1` has no peers:
 
 **command:**
 
@@ -45,11 +54,11 @@ lncli1 listpeers
 
 ```json
 {
-  "peers": [] // no peers for now...let's fix that.
+  "peers": []
 }
 ```
 
-From `lnd2` run the command below to get its `identity_pubkey` which we would use in connecting the node to `lnd1`
+To connect, `lnd1` needs `lnd2`'s `identity_pubkey`:
 
 **command:**
 
@@ -63,18 +72,19 @@ lncli2 getinfo
 {
     "version":  "0.17.0-beta commit=fn/v1.0.1-85-ge31d15989",
     "commit_hash":  "e31d1598932a814c2d44b774e5110746295df711",
-    "identity_pubkey":  "024baa5e16c118f42cddd95fd828b32fa8dfcfea55fa384e89e2da0f3b96fc4579",// copy this
+    "identity_pubkey":  "024baa5e16c118f42cddd95fd828b32fa8dfcfea55fa384e89e2da0f3b96fc4579",
     "alias":  "024baa5e16c118f42cdd",
 ...
 }
 ```
 
-Now let's connect `lnd2` to `lnd1` by passing the `identity_pubkey`, `IP address` and `port`
+Connect using that pubkey, plus the host and the p2p port we gave `lnd2` in Part 1:
 
 **command:**
 
 ```zsh
- lncli1 connect 024baa5e16c118f42cddd95fd828b32fa8dfcfea55fa384e89e2da0f3b96fc4579@localhost:9734
+lncli1 connect 024baa5e16c118f42cddd95fd828b32fa8dfcfea55fa384e89e2da0f3b96fc4579@localhost:9734
+lncli1 listpeers
 ```
 
 **output:**
@@ -83,19 +93,6 @@ Now let's connect `lnd2` to `lnd1` by passing the `identity_pubkey`, `IP address
 {
     "status": "connection to 024baa5e16c118f42cddd95fd828b32fa8dfcfea55fa384e89e2da0f3b96fc4579@127.0.0.1:9734 initiated"
 }
-```
-
-Let's check for the list of peers once again at `lnd1`
-
-**command:**
-
-```zsh
-  lncli1 listpeers
-```
-
-**output:**
-
-```json
 {
     "peers":  [
         {
@@ -108,24 +105,18 @@ Let's check for the list of peers once again at `lnd1`
             "inbound":  false,
             "ping_time":  "-1",
             "sync_type":  "ACTIVE_SYNC",
-            .....
+            ...
 }]}
 ```
 
-Both Nodes are now successfully connected as a `peer` on our local lightning network.
+## Open a payment channel
 
-### Open a payment channel between `lnd1` and `lnd2` nodes
-
-Now let's open up a `payment channel` between `lnd1` and `lnd2`
-
-> Quick note: A payment channel on the lightning network is a two-way connection between two parties (lightning nodes) that enables them to exchange bitcoin.
-
-To create a payment channel between `lnd1` and `lnd2`, we'll be making use of the `pub_key` of `lnd2` and we'll then be funding the channel with `100,000 SAT`. the `100,000 SAT` is `lnd1's` contribution to the channel
+On-chain, a payment channel is a single funding output: a 2-of-2 multisig that only both nodes together can spend. Off-chain, every payment updates the commitment transactions that say how that output would be paid out. `lnd1` funds this one with 100,000 sats:
 
 **command:**
 
 ```zsh
- lncli1 openchannel 024baa5e16c118f42cddd95fd828b32fa8dfcfea55fa384e89e2da0f3b96fc4579 100000
+lncli1 openchannel 024baa5e16c118f42cddd95fd828b32fa8dfcfea55fa384e89e2da0f3b96fc4579 100000
 ```
 
 **output:**
@@ -136,16 +127,12 @@ To create a payment channel between `lnd1` and `lnd2`, we'll be making use of th
 }
 ```
 
-### Mine some blocks to increase the confirmations for the Channel opening transaction
-
-Once the channel has been created and `lnd1's` BTC contribution has been added to the channel, we need to mine/generate some blocks to increase confirmations for the Channel opening transaction.
-
-LND won't use a channel until its funding transaction has a few confirmations (three by default). Until then, the channel only shows up under `lncli1 pendingchannels`.
+LND won't use a channel until its funding transaction has a few confirmations (three by default). Until then, the channel only shows up under `lncli1 pendingchannels`. Mine some blocks:
 
 **command:**
 
 ```zsh
-   bitcoin-cli -generate 10
+bitcoin-cli -generate 10
 ```
 
 **output:**
@@ -163,14 +150,12 @@ LND won't use a channel until its funding transaction has a few confirmations (t
 }
 ```
 
-### Check the list of channels
-
-Run the command below to check the list of active channels and to confirm that the channel between both nodes is well-funded and ready.
+Now check the channel:
 
 **command:**
 
 ```zsh
-    lncli1 listchannels
+lncli1 listchannels
 ```
 
 **output:**
@@ -198,16 +183,14 @@ Run the command below to check the list of active channels and to confirm that t
 }
 ```
 
-Take a look at the balances. The channel holds 100,000 sats, but `local_balance` is only 96,530. `lnd1` opened the channel, so it pays the 3,140-sat `commit_fee`. The last 330 sats go to an anchor output, a tiny output that lets the commitment transaction be fee-bumped later if needed. Also notice that `remote_balance` is 0. All the money starts on `lnd1`'s side, so right now `lnd1` can pay `lnd2`, but `lnd2` can't pay `lnd1` anything yet.
+Take a look at the balances. The channel holds 100,000 sats, but `local_balance` is only 96,530. `lnd1` opened the channel, so it pays the commitment transaction's fee and both of its anchor outputs: a 2,810-sat base fee plus 2 × 330 sats. An anchor output lets its node fee-bump the commitment transaction later with child-pays-for-parent (CPFP). While `remote_balance` is 0, `lnd2`'s anchor output isn't created, so its 330 sats go to the fee instead. That's why `commit_fee` shows 3,140 (2,810 + 330), and the commitment transaction has one 330-sat anchor. All the liquidity starts on `lnd1`'s side: `lnd1` has 96,530 sats of outbound liquidity and no inbound liquidity, so right now `lnd1` can pay `lnd2`, but `lnd2` can't pay `lnd1` anything yet.
 
-### Create an invoice on `lnd2`
-
-Now that we have confirmed that our channel is ready for transactions, let's go ahead and create a payable invoice for an amount of `50,000 SAT` on `lnd2`
+## Create an invoice on lnd2
 
 **command:**
 
 ```zsh
-   lncli2 addinvoice --amt 50000
+lncli2 addinvoice --amt 50000
 ```
 
 **output:**
@@ -216,19 +199,19 @@ Now that we have confirmed that our channel is ready for transactions, let's go 
 {
   "r_hash": "28f35ccf79cfc8545351ae362b4fdb0f85437ddf452c1aebd399227607e0eb6e",
   "payment_request": "lnbcrt500u1pja5y06pp59re4enmeely9g5634cmzkn7mp7z5xlwlg5kp467nny38vplqadhqdqqcqzzsxqyz5vqsp58p5xllcxwt76rt7hjtjwuec2n5sfgv2t9kkc6vplrhsk2edj6ndq9qyysgqs8aysfmfz60jexh03kq27cmpym5qw8hw55wac4mqmj6t684t48u89kqaw0m7y0xuyygh5uuj95643gde3vse7zxgtu4aycfwfwk5z3cqfwmtp7",
-  "add_index": "1", // total amount of invoices created.
+  "add_index": "1",
   "payment_addr": "38686fff0672fda1afd792e4ee670a9d2094314b2dad8d303f1de16565b2d4da"
 }
 ```
 
-The `payment_request` is the invoice you'd normally see as a QR code, and its first few characters already tell you a lot. `ln` means lightning, `bcrt` means Bitcoin regtest, and `500u` is the amount: 500 micro-bitcoin, which is 50,000 sats.
+The `payment_request` is the BOLT 11 invoice you'd normally see as a QR code, and its human-readable part already tells you a lot. The prefix is `ln` plus the currency prefix `bcrt` (Bitcoin regtest), and `500u` is the amount: 500 with the multiplier `u` (micro), so 0.0005 BTC, which is 50,000 sats.
 
-Let's quickly inspect or confirm the details of this newly created invoice from `lnd1` by making use of the invoice's `payment_request`
+`lnd1` can decode the invoice before paying it:
 
 **command:**
 
 ```zsh
-   lncli1 decodepayreq lnbcrt500u1pja5y06pp59re4enmeely9g5634cmzkn7mp7z5xlwlg5kp467nny38vplqadhqdqqcqzzsxqyz5vqsp58p5xllcxwt76rt7hjtjwuec2n5sfgv2t9kkc6vplrhsk2edj6ndq9qyysgqs8aysfmfz60jexh03kq27cmpym5qw8hw55wac4mqmj6t684t48u89kqaw0m7y0xuyygh5uuj95643gde3vse7zxgtu4aycfwfwk5z3cqfwmtp7
+lncli1 decodepayreq lnbcrt500u1pja5y06pp59re4enmeely9g5634cmzkn7mp7z5xlwlg5kp467nny38vplqadhqdqqcqzzsxqyz5vqsp58p5xllcxwt76rt7hjtjwuec2n5sfgv2t9kkc6vplrhsk2edj6ndq9qyysgqs8aysfmfz60jexh03kq27cmpym5qw8hw55wac4mqmj6t684t48u89kqaw0m7y0xuyygh5uuj95643gde3vse7zxgtu4aycfwfwk5z3cqfwmtp7
 ```
 
 **output:**
@@ -259,21 +242,21 @@ Let's quickly inspect or confirm the details of this newly created invoice from 
 }
 ```
 
-### Pay or satisfy the invoice created by `lnd2` via `lnd1`
+The `destination` is `lnd2`'s pubkey and the amount is 50,000 sats, so it's the invoice we expect.
 
-Time for `lnd1` to pay up
+## Pay the invoice from lnd1
 
-Run the command below and follow the prompts to confirm payment
+Time for `lnd1` to pay up. Run the command and confirm with `yes`:
 
 **command:**
 
 ```zsh
-  lncli1 payinvoice lnbcrt500u1pja5y06pp59re4enmeely9g5634cmzkn7mp7z5xlwlg5kp467nny38vplqadhqdqqcqzzsxqyz5vqsp58p5xllcxwt76rt7hjtjwuec2n5sfgv2t9kkc6vplrhsk2edj6ndq9qyysgqs8aysfmfz60jexh03kq27cmpym5qw8hw55wac4mqmj6t684t48u89kqaw0m7y0xuyygh5uuj95643gde3vse7zxgtu4aycfwfwk5z3cqfwmtp7
+lncli1 payinvoice lnbcrt500u1pja5y06pp59re4enmeely9g5634cmzkn7mp7z5xlwlg5kp467nny38vplqadhqdqqcqzzsxqyz5vqsp58p5xllcxwt76rt7hjtjwuec2n5sfgv2t9kkc6vplrhsk2edj6ndq9qyysgqs8aysfmfz60jexh03kq27cmpym5qw8hw55wac4mqmj6t684t48u89kqaw0m7y0xuyygh5uuj95643gde3vse7zxgtu4aycfwfwk5z3cqfwmtp7
 ```
 
 **output:**
 
-```md
+```zsh
 Payment hash: 28f35ccf79cfc8545351ae362b4fdb0f85437ddf452c1aebd399227607e0eb6e
 Description:
 Amount (in satoshis): 50000
@@ -290,28 +273,28 @@ Payment hash: 28f35ccf79cfc8545351ae362b4fdb0f85437ddf452c1aebd399227607e0eb6e
 Payment status: SUCCEEDED, preimage: 071ae531770166a26d7b42a82a6215776a4f90f1e9935c1f225077158b3782c9
 ```
 
-How does `lnd1` know the payment really arrived? When `lnd2` created the invoice, it made up a secret called the preimage and put its hash, the `r_hash`, in the invoice. The payment only completes once `lnd2` reveals the preimage, and anyone can check that hashing it gives the `r_hash`. The preimage works as the receipt.
+How does `lnd1` know the payment really arrived? When `lnd2` created the invoice, it generated a random 32-byte payment preimage and put its SHA256 hash, the payment hash (`r_hash` in LND), in the invoice. The payment only completes once `lnd2` reveals the preimage, and anyone can check that hashing it gives the payment hash. That makes the preimage the proof of payment.
 
-The fee was 0 because the payment went straight through our own channel, with no other nodes to pay along the way. Nothing touched the blockchain either. `lnd1`'s side of the channel dropped by 50,000 sats and `lnd2`'s side went up by 50,000.
+The routing fee was 0 because the route was a single hop, our own channel, with no intermediate nodes to pay. Nothing touched the blockchain either. Instead, the two nodes signed new commitment transactions, first adding the payment as a hashed time-locked contract (HTLC) and then settling it, which moved 50,000 sats of liquidity from `lnd1`'s local balance (96,530 → 46,530) to `lnd2`'s. Now that `lnd2` has a balance, its anchor output exists too, so `commit_fee` drops back to the 2,810 base fee.
 
-Now that we have made payment, let's look up the invoice on `lnd2` we'll be using the `payment hash` above
+`lnd2` can look the invoice up by its payment hash:
 
 **command:**
 
 ```zsh
-    lncli2 lookupinvoice 28f35ccf79cfc8545351ae362b4fdb0f85437ddf452c1aebd399227607e0eb6e
+lncli2 lookupinvoice 28f35ccf79cfc8545351ae362b4fdb0f85437ddf452c1aebd399227607e0eb6e
 ```
 
 **output:**
 
 ```json
- {
+{
     "memo":  "",
     "r_preimage":  "071ae531770166a26d7b42a82a6215776a4f90f1e9935c1f225077158b3782c9",
     "r_hash":  "28f35ccf79cfc8545351ae362b4fdb0f85437ddf452c1aebd399227607e0eb6e",
     "value":  "50000",
     "value_msat":  "50000000",
-    "settled":  true,// the invoice has been fulfilled
+    "settled":  true,
     "creation_date":  "1708790266",
     "settle_date":  "1708793723",
     "payment_request":  "lnbcrt500u1pja5y06pp59re4enmeely9g5634cmzkn7mp7z5xlwlg5kp467nny38vplqadhqdqqcqzzsxqyz5vqsp58p5xllcxwt76rt7hjtjwuec2n5sfgv2t9kkc6vplrhsk2edj6ndq9qyysgqs8aysfmfz60jexh03kq27cmpym5qw8hw55wac4mqmj6t684t48u89kqaw0m7y0xuyygh5uuj95643gde3vse7zxgtu4aycfwfwk5z3cqfwmtp7",
@@ -324,18 +307,16 @@ Now that we have made payment, let's look up the invoice on `lnd2` we'll be usin
 }
 ```
 
-### Close the payment channel, kill both Bitcoin and lightning daemons
+`"settled": true` means the invoice has been paid, and `r_preimage` is the same preimage `lnd1` got back.
 
-_"Eventually, all good things must come to an end"_
+## Close the channel and shut down
 
-We are finally done with all lightning transactions so let's go ahead and close the payment channel and kill all running lightning and Bitcoin daemons as we close for the day.
-
-Run the command below from any of the two nodes, and type `yes` when it asks whether you really want to close all channels
+All good things must come to an end. Run this from either node and type `yes` when it asks whether you really want to close all channels:
 
 **command:**
 
 ```zsh
-    lncli2 closeallchannels
+lncli2 closeallchannels
 ```
 
 **output:**
@@ -349,30 +330,14 @@ Run the command below from any of the two nodes, and type `yes` when it asks whe
 }
 ```
 
-Closing is the one step that goes back on-chain. The `closing_txid` is a normal Bitcoin transaction that pays each node its final balance. `lnd2` gets its 50,000 sats, and `lnd1` gets the rest of the 100,000, minus the closing fee. Until a block confirms it, the channel sits under `pendingchannels` as waiting to close.
+Closing is the one step that goes back on-chain. `closeallchannels` performs a mutual close (also called a cooperative close): both nodes sign a closing transaction, `closing_txid`, that pays each node its final balance. `lnd2` gets its 50,000 sats, and `lnd1`, as the channel opener, gets the rest of the 100,000 minus the whole closing fee. Until a block confirms it, the channel sits under `pendingchannels` as waiting to close, and `lncli2 listchannels` already returns an empty `"channels": []`.
 
-Check the list of channels
-
-**command:**
-
-```zsh
-    lncli2 listchannels
-```
-
-**output:**
-
-```json
-{
-  "channels": [] // no active channel
-}
-```
-
-Run the command below to kill all running daemons
+Finally, stop all three daemons:
 
 **command:**
 
 ```zsh
-     lncli1 stop && lncli2 stop && bitcoin-cli stop
+lncli1 stop && lncli2 stop && bitcoin-cli stop
 ```
 
 **output:**
@@ -381,8 +346,12 @@ Run the command below to kill all running daemons
 Bitcoin Core stopping
 ```
 
-### Conclusion
+## Conclusion
 
-Finally, an amazing end to a three part journey.
+That's the end of a three-part journey: two Lightning nodes, one channel and a 50,000-sat payment that settled in under a second without touching the blockchain. Only opening and closing the channel went on-chain. Time for that beer.
 
-I hope this article helped you gain some hands-on experience in working with the lightning network. Remember, Lightning payments are faster, cheaper and less complex than the conventional bitcoin transaction. see you in the next one
+## Useful links
+
+- [BOLT 11: Invoice Protocol for Lightning Payments](https://github.com/lightning/bolts/blob/master/11-payment-encoding.md)
+- [Lightning Labs: LND API reference](https://lightning.engineering/api-docs/api/lnd/)
+- [Part 1](./simulate-your-first-lightning-transaction-on-the-bitcoin-regtest-network-part-1-macos.md) and [Part 2](./simulate-your-first-lightning-transaction-on-the-bitcoin-regtest-network-part-2-macos.md) of this series

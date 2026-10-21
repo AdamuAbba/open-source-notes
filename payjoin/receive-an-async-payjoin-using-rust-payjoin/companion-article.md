@@ -1,30 +1,32 @@
-# Objective
+# Receive an Async Payjoin Using Rust Payjoin
+
+## Objective
 
 The goal of this article is to help you
 
-- Build a small Rust app that receives an async Payjoin (BIP 77) using the Payjoin Dev Kit (PDK)
-- Understand each state the receiver moves through, and why the library makes you save every step
-- Test the app end to end on regtest, with `payjoin-cli` playing the sender
-- Know what changed between the original PDK receiver demo and `payjoin` 1.2.0
+- build a small Rust app that receives an async Payjoin (BIP 77) using the Payjoin Dev Kit (PDK)
+- understand each typestate the receiver moves through, and why the library makes you persist every transition
+- test the app end to end on regtest, with `payjoin-cli` as the sender
+- know what changed between the original PDK receiver demo and `payjoin` 1.2.0
 
-# Requirements
+## Requirements
 
-- Some understanding of how async Payjoin works. This is a companion to [Payjoin Part 2 — BIP 77: Payjoin Without a Server](../payjoin-part-2-bip-77-async-payjoin-v2.md), so read that first
+- Read [Payjoin Part 2: BIP 77, Payjoin Without a Server](../payjoin-part-2-bip-77-async-payjoin-v2.md) first. This article is its companion.
 - [Nigiri](https://github.com/vulpemventures/nigiri) and Docker. Nigiri runs regtest Bitcoin Core on port `18443` (login `admin1` / `123`), so stop any other bitcoind using that port
 - Rust installed and configured on your machine
 - An internet connection, since the app uses the public `payjo.in` directory even on regtest
 
-# Introduction
+## Introduction
 
-In early 2025, spacebear built [pdk-receiver-demo](https://github.com/spacebear21/pdk-receiver-demo), a single-file app that receives an async Payjoin using a Bitcoin Core wallet. It was written against a pre-1.0 version of the library, and if you copy it into a new project today, it won't compile.
+In early 2025, [spacebear](https://github.com/spacebear21) built [pdk-receiver-demo](https://github.com/spacebear21/pdk-receiver-demo), a single-file app that receives an async Payjoin using a Bitcoin Core wallet. It targets a pre-1.0 version of the library and no longer compiles.
 
 In this article we'll rebuild it step by step against `payjoin` 1.2.0. Every code block comes from a project I compiled and ran against the real directory, so pasting them in order gives you a working receiver.
 
-# Setting up
+## Setting up
 
-First, start Nigiri, create two wallets, and fund them. The receiver needs a coin of its own, because contributing an input is what makes a Payjoin. `nigiri rpc` runs `bitcoin-cli` inside the container.
+First, start Nigiri, create two wallets, and fund them. The receiver needs a UTXO of its own, because contributing an input is what makes a Payjoin. `nigiri rpc` runs `bitcoin-cli` inside the container.
 
-A freshly mined coin can't be spent until 100 more blocks sit on top of it, so we mine 101 blocks to the sender, send the receiver 0.5 BTC, then mine one more block to confirm it.
+A coinbase output can't be spent until 100 more blocks are built on top of it (coinbase maturity), so we mine 101 blocks to the sender, send the receiver 0.5 BTC, then mine one more block to confirm it.
 
 **command:**
 
@@ -51,7 +53,7 @@ cargo add reqwest@0.13
 cargo add tokio@1 --features full
 ```
 
-Open `src/main.rs`, delete what's there, and start with the imports. The two constants are the OHTTP relay and the Payjoin directory we'll use.
+Open `src/main.rs`, delete what's there, and start with the imports. The two constants are the OHTTP relay and the directory we'll use.
 
 ```rust
 use std::time::Duration;
@@ -70,7 +72,7 @@ const OHTTP_RELAY: &str = "https://pj.benalleng.com";
 const DIRECTORY: &str = "https://payjo.in";
 ```
 
-# Step 1: Connect to the receiver's wallet
+## Step 1: Connect to the receiver's wallet
 
 `main` connects to the `receiver` wallet and asks for a fresh address to be paid at. `#[tokio::main]` makes `main` async, so we can `.await` network calls. Everything up to step 7 goes inside `main`.
 
@@ -87,11 +89,72 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `fresh_address` is one of four helpers we'll write in step 8, so ignore your editor's complaints until then.
 
-# Step 2: Start a session
+## Step 2: Start a session
 
 We fetch the directory's OHTTP keys through the relay, so the directory never learns our IP address.
 
-This is also the biggest change from the original demo. Every state transition now returns a value you must save to a **persister** before you get the next state. The persister records each step as an event, so a real wallet can restart mid-session and replay the events to pick up where it left off. The library's `InMemoryPersister` keeps events in memory, which is fine for a demo, but a crash would lose the session.
+This is also the biggest change from the original demo. Every state transition now returns a value you must save to a **persister** before you get the next state. The persister records each transition as a `SessionEvent`, so a real wallet can restart mid-session and replay the events to resume. `InMemoryPersister` keeps them in memory, which is fine for a demo, but a crash would lose the session. Here's every typestate the receiver passes through, with the method that moves it on:
+
+```text
+┌──────────────────────────────────────┐
+│ Receiver<Initialized>                │
+└───────────────────┬──────────────────┘
+                    │ Step 3: create_poll_request, process_response
+                    ▼
+┌──────────────────────────────────────┐
+│ Receiver<UncheckedOriginalPayload>   │
+└───────────────────┬──────────────────┘
+                    │ Step 4: check_broadcast_suitability
+                    ▼
+┌──────────────────────────────────────┐
+│ Receiver<MaybeInputsOwned>           │
+└───────────────────┬──────────────────┘
+                    │ check_inputs_not_owned
+                    ▼
+┌──────────────────────────────────────┐
+│ Receiver<MaybeInputsSeen>            │
+└───────────────────┬──────────────────┘
+                    │ check_no_inputs_seen_before
+                    ▼
+┌──────────────────────────────────────┐
+│ Receiver<OutputsUnknown>             │
+└───────────────────┬──────────────────┘
+                    │ identify_receiver_outputs
+                    ▼
+┌──────────────────────────────────────┐
+│ Receiver<WantsOutputs>               │
+└───────────────────┬──────────────────┘
+                    │ Step 5: commit_outputs
+                    ▼
+┌──────────────────────────────────────┐
+│ Receiver<WantsInputs>                │
+└───────────────────┬──────────────────┘
+                    │ contribute_inputs, commit_inputs
+                    ▼
+┌──────────────────────────────────────┐
+│ Receiver<WantsFeeRange>              │
+└───────────────────┬──────────────────┘
+                    │ apply_fee_range
+                    ▼
+┌──────────────────────────────────────┐
+│ Receiver<ProvisionalProposal>        │
+└───────────────────┬──────────────────┘
+                    │ Step 6: finalize_proposal
+                    ▼
+┌──────────────────────────────────────┐
+│ Receiver<PayjoinProposal>            │
+└───────────────────┬──────────────────┘
+                    │ create_post_request, process_response
+                    ▼
+┌──────────────────────────────────────┐
+│ Receiver<Monitor>                    │
+└───────────────────┬──────────────────┘
+                    │ Step 7: check_for_transaction
+                    ▼
+┌──────────────────────────────────────┐
+│ done: Payjoin or fallback in mempool │
+└──────────────────────────────────────┘
+```
 
 ```rust
     // Fetch the directory's OHTTP keys through the relay
@@ -108,9 +171,7 @@ This is also the biggest change from the original demo. Every state transition n
     println!("Payjoin URI:\n{}", receiver.pj_uri());
 ```
 
-The amount now goes on the builder, rather than being set on the URI afterwards.
-
-# Step 3: Wait for the sender
+## Step 3: Wait for the sender
 
 Next we poll the directory with OHTTP-encrypted requests through the relay. Each saved response is either `Progress`, meaning the sender's Original PSBT has arrived, or `Stasis`, meaning nothing yet, so we keep the same receiver and try again.
 
@@ -133,9 +194,9 @@ Next we poll the directory with OHTTP-encrypted requests through the relay. Each
     };
 ```
 
-# Step 4: Check the sender's proposal
+## Step 4: Check the sender's proposal
 
-Before adding anything, the receiver runs the BIP 78 checklist. The PDK enforces the order: each check returns a new type that only offers the next check. This typestate pattern makes skipping a step a compile error.
+Before adding anything, the receiver runs the BIP 78 receiver checks. The PDK enforces the order from the diagram above: each check returns a new type that only offers the next check, so skipping one is a compile error.
 
 ```rust
     // Validate the sender's proposal
@@ -164,12 +225,12 @@ In order, these checks:
 
 - **Test the Original:** `testmempoolaccept` confirms it's broadcastable. We print it, because if the sender disappears we can broadcast it ourselves and still get paid.
 - **Inputs not ours:** none of the sender's inputs should belong to us. This check now hands us an `OutPoint` instead of a script, so `owns_outpoint` looks up the funding transaction first.
-- **Inputs not seen before:** this guards against probing. Returning `false` every time switches the protection off, so a real wallet must remember every input it has seen.
+- **Inputs not seen before:** this guards against the UTXO probing attack. Returning `false` every time switches the protection off, so a real wallet must remember every input it has seen.
 - **Find our outputs:** we tell the library which outputs pay us.
 
-# Step 5: Add our coin
+## Step 5: Add our input
 
-Now we turn the payment into a Payjoin. We keep the outputs, let the library pick a coin that preserves privacy, and add it as an input. `apply_fee_range` is new: it used to live in the finalize step, and `None, None` accepts the defaults.
+Now we turn the payment into a Payjoin. We keep the outputs, and `try_preserving_privacy` picks the candidate input that avoids the Unnecessary Input Heuristic 2 (UIH2), which would otherwise give away which input is ours. `apply_fee_range` is new: it used to live in the finalize step, and `None, None` accepts the defaults.
 
 ```rust
     // Augment the proposal: keep our outputs, add one of our inputs, set the fee range
@@ -183,7 +244,7 @@ Now we turn the payment into a Payjoin. We keep the outputs, let the library pic
     let proposal = proposal.apply_fee_range(None, None).save(&persister)?;
 ```
 
-# Step 6: Sign and reply
+## Step 6: Sign and reply
 
 `finalize_proposal` hands us the PSBT for `walletprocesspsbt` to sign, and we post the encrypted result back to the directory for the sender.
 
@@ -208,7 +269,7 @@ Now we turn the payment into a Payjoin. We keep the outputs, let the library pic
     println!("Payjoin proposal sent. Waiting for the sender to broadcast {txid}...");
 ```
 
-# Step 7: Watch for the transaction
+## Step 7: Watch for the transaction
 
 The original demo stopped after replying. Version 1.2.0 adds a `Monitor` state that watches until the sender broadcasts the Payjoin or the fallback.
 
@@ -233,7 +294,7 @@ The original demo stopped after replying. Version 1.2.0 adds a `Monitor` state t
 }
 ```
 
-# Step 8: The wallet helpers
+## Step 8: The wallet helpers
 
 Finally, add these helpers below `main`. A trait lets us add methods to `corepc-client`'s `Client`, and `ImplementationError` carries our own errors back through the PDK's state machine.
 
@@ -295,7 +356,7 @@ impl ReceiverWallet for Client {
 }
 ```
 
-# Running the demo
+## Running the demo
 
 Start the receiver.
 
@@ -361,33 +422,44 @@ Payjoin proposal sent. Waiting for the sender to broadcast 6f01da2cbbe54ccfdfe8d
 Payjoin transaction found in the mempool. Done!
 ```
 
-Look the transaction up with `nigiri rpc getrawtransaction <TXID> 1` and you'll see two inputs, one from each wallet. The receiver's output is 0.51 BTC: the 0.01 BTC payment plus its own 0.5 BTC coin coming back.
+Look the transaction up with `nigiri rpc getrawtransaction <TXID> 1` and you'll see two inputs, one from each wallet. The receiver's output is 0.51 BTC: the 0.01 BTC payment plus its own 0.5 BTC input coming back.
 
-# What changed since the original demo
+## What changed since the original demo
 
 ```text
-Original demo (pre-1.0)                     payjoin 1.2.0
-──────────────────────────────────────────  ──────────────────────────────────────────
-Receiver::new(addr, dir, keys, None)        ReceiverBuilder::new(addr, dir, keys)?
-                                              .with_amount(..).build().save(&persister)?
-pj_uri.amount = Some(..)                    .with_amount(..) on the builder
-no persistence                              every step returns a transition to .save()
-extract_req / process_res -> Option         create_poll_request / process_response
-                                              -> Progress or Stasis
-check_inputs_not_owned(|script| ..)         check_inputs_not_owned(&mut |outpoint| ..)
-InputPair::new(txin, psbtin)                InputPair::new(txin, psbtin, None)
-finalize_proposal(sign, min_fee, max_fee)   apply_fee_range(min, max), then
-                                              finalize_proposal(sign)
-extract_v2_req                              create_post_request
-session ends after replying                 Monitor state: check_for_transaction
-bitcoincore-rpc                             corepc-client
+┌───────────────────────────────────────────┬──────────────────────────────────────────────┐
+│ Original demo (pre-1.0)                   │ payjoin 1.2.0                                │
+├───────────────────────────────────────────┼──────────────────────────────────────────────┤
+│ Receiver::new(addr, dir, keys, None)      │ ReceiverBuilder::new(addr, dir, keys)?       │
+│                                           │   .with_amount(..).build().save(&persister)? │
+├───────────────────────────────────────────┼──────────────────────────────────────────────┤
+│ pj_uri.amount = Some(..)                  │ .with_amount(..) on the builder              │
+├───────────────────────────────────────────┼──────────────────────────────────────────────┤
+│ no persistence                            │ every step returns a transition to .save()   │
+├───────────────────────────────────────────┼──────────────────────────────────────────────┤
+│ extract_req / process_res -> Option       │ create_poll_request / process_response       │
+│                                           │   -> Progress or Stasis                      │
+├───────────────────────────────────────────┼──────────────────────────────────────────────┤
+│ check_inputs_not_owned(|script| ..)       │ check_inputs_not_owned(&mut |outpoint| ..)   │
+├───────────────────────────────────────────┼──────────────────────────────────────────────┤
+│ InputPair::new(txin, psbtin)              │ InputPair::new(txin, psbtin, None)           │
+├───────────────────────────────────────────┼──────────────────────────────────────────────┤
+│ finalize_proposal(sign, min_fee, max_fee) │ apply_fee_range(min, max), then              │
+│                                           │   finalize_proposal(sign)                    │
+├───────────────────────────────────────────┼──────────────────────────────────────────────┤
+│ extract_v2_req                            │ create_post_request                          │
+├───────────────────────────────────────────┼──────────────────────────────────────────────┤
+│ session ends after replying               │ Monitor state: check_for_transaction         │
+├───────────────────────────────────────────┼──────────────────────────────────────────────┤
+│ bitcoincore-rpc                           │ corepc-client                                │
+└───────────────────────────────────────────┴──────────────────────────────────────────────┘
 ```
 
-# Conclusion
+## Conclusion
 
-The receiver flow is the one the BIPs describe: wait for the Original, check it, add a coin, sign, and reply. PDK 1.2.0 adds structure around it. Persistence lets a session survive a restart, and `Monitor` tells the receiver how the session ended. When you're done, `nigiri stop` shuts everything down. To go further, swap `InMemoryPersister` for a database, as `payjoin-cli` does with SQLite, and track seen inputs so the probing check means something.
+The receiver flow is the one the BIPs describe: wait for the Original PSBT, check it, add an input, sign, and reply. PDK 1.2.0 adds structure around it. Persistence lets a session survive a restart, and `Monitor` tells the receiver how the session ended. When you're done, `nigiri stop` shuts everything down. To go further, swap `InMemoryPersister` for a database, as `payjoin-cli` does with SQLite, and track seen inputs so the probing check means something.
 
-# Useful links
+## Useful links
 
 - [spacebear21/pdk-receiver-demo](https://github.com/spacebear21/pdk-receiver-demo)
 - [payjoin/rust-payjoin](https://github.com/payjoin/rust-payjoin)

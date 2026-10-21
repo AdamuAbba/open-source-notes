@@ -1,0 +1,8 @@
+[package]
+name = "hd-wallet-demo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bip39 = { version = "3", features = ["rand"] }
+bitcoin = "0.32"

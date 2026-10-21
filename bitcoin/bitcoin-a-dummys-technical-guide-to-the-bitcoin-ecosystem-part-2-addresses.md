@@ -1,4 +1,6 @@
-### Objective
+# Bitcoin: A Dummy's Technical Guide to the Bitcoin Ecosystem, Part 2 (Addresses)
+
+## Objective
 
 The goal of this article is to help you
 
@@ -8,80 +10,170 @@ The goal of this article is to help you
   - Native SegWit (Bech32)
   - Taproot (P2TR)
 
-### Introduction
+## Requirements
 
-Welcome to the second part of the series. incase if you haven't already gone over the first part, please ensure you check it out here [Bitcoin - A dummy's technical guide to the bitcoin ecosystem part 1](https://dev.to/shytypes1028/bitcoin-a-dummys-technical-guide-to-the-bitcoin-ecosystem-part-1-oje). So you would have a better understanding of this part.
+- Read [Part 1](./bitcoin-a-dummys-technical-guide-to-the-bitcoin-ecosystem-part-1-introduction.md) first. It covers hashing and how an address is made from a public key.
 
-In this part we'll be talking about the different bitcoin addresses and what forms of improvement they bring into the Bitcoin ecosystem. we may get a little technical in this article but hey it's nothing we can't handle right?
+## Introduction
 
-Now let's get to it shall we?
+Welcome to the second part of the series.
 
-### Understanding Bitcoin addresses
+In this part, we'll look at the four Bitcoin address types and what each one improved. It gets a little technical, but nothing we can't handle.
 
-Now we know that the Bitcoin address is a fundamental part of the Bitcoin ecosystem: it tells people where to send BTC, and it decides what a spender has to prove, usually a digital signature, before those coins can move. Owing to the importance of Bitcoin addresses, over the years there have been multiple updates via soft forks to the Bitcoin network that have added improvements to Bitcoin addresses and their impact on the Bitcoin network.
+## Understanding Bitcoin addresses
 
-### Why do we have different Bitcoin address types?
+Now we know that the Bitcoin address is a fundamental part of the Bitcoin ecosystem: it tells people where to send BTC, and it decides what a spender has to prove, usually a digital signature, before those coins can move. Over the years, soft forks have added new address types that improve on the old ones.
 
-Have you ever wondered why there are multiple Bitcoin addresses and what improvements they bring into the Bitcoin ecosystem?. Keep reading for a brief breakdown.
+## Why do we have different Bitcoin address types?
 
-Well around 2016 and 2017, there was a discussion or debate around the Bitcoin `Block size` which was `1 mb` per block and so only a limited amount of transactions could be added to a block. The accepted solution, called SegWit, separated a part of the transaction called the `witness data` (mostly signatures) and counted it at a discount. The witness data still sits in the same block, but blocks are now measured in `weight`, up to 4 million weight units, which lets more transactions fit into a block.
+Well, around 2016 and 2017, there was a debate around the Bitcoin `block size`, which was capped at `1 MB`, so only a limited number of transactions could fit in a block. The accepted solution, called SegWit, separated a part of the transaction called the `witness data` (mostly signatures) and counted it at a discount. The witness data still sits in the same block, but blocks are now measured in `weight`, up to 4 million weight units, which lets more transactions fit into a block.
 
-Now Let's do a quick walkthrough of the various Bitcoin addresses with some quick facts.
+Every diagram below starts from the same public key, so you can watch one key turn into four different addresses.
 
-### Legacy Address a.k.a Pay-to-Public-Key-Hash (P2PKH)
+Here's the order the address types arrived in, with the prefix each one starts with:
+
+```text
+ 2009            2012            2017                      2021
+  │               │               │                         │
+  ▼               ▼               ▼                         ▼
+┌──────────┐    ┌──────────┐    ┌──────────────────────┐    ┌──────────┐
+│ Legacy   │ ─▶ │ P2SH     │ ─▶ │ SegWit               │ ─▶ │ Taproot  │
+│ 1...     │    │ 3...     │    │ 3...   (nested)      │    │ bc1p...  │
+└──────────┘    └──────────┘    │ bc1q... (native)     │    └──────────┘
+                                └──────────────────────┘
+```
+
+## Legacy Address: Pay-to-Public-Key-Hash (P2PKH)
 
 This is the oldest of all Bitcoin addresses. In fact, it is the original Bitcoin address and has a prefix of `1`.
 
-Quick Facts
+```text
+┌────────────────────────────────────┐
+│ Public key (33 bytes)              │
+└──────────────────┬─────────────────┘
+                   │ SHA256, then RIPEMD160
+                   ▼
+┌────────────────────────────────────┐
+│ Public key hash (20 bytes)         │
+└──────────────────┬─────────────────┘
+                   │ version 0x00 + Base58Check
+                   ▼
+┌────────────────────────────────────┐
+│ 1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH │
+└────────────────────────────────────┘
 
-- They are accountable, stable and universally supported.
-- Transactions via Legacy addresses have are large in size, meaning they take up more block space.
-- transactions from Legacy addresses have high transaction fees due to the size of the transactions
-- Legacy addresses are `not` SegWit addresses, so they miss out on SegWit's lower fees. They can still send BTC to, and receive BTC from, every other address type.
+To spend: signature + public key, in the main transaction
+data at full weight. One input: about 148 vB.
+```
+
+### Quick facts
+
+- They are the most widely supported address type.
+- Transactions from Legacy addresses are large, so they take up more block space and pay higher fees.
+- They can still send to and receive from every other address type.
 - Legacy transactions confirm just as fast as any other type at the same fee rate. They just cost more, because they're bigger.
 
-### Nested SegWit a.k.a Pay-to-Script-Hash (P2SH)
+## Nested SegWit: Pay-to-Script-Hash (P2SH)
 
-This address is an improvement over `Legacy addresses` the implements better scalability, security and smaller block size their by enabling multiple transactions on the blockchain without having too much of an impact on the the Bitcoin blockchain size. it has a prefix of `3`.
+Launched in 2017, Nested SegWit wraps a SegWit script inside the older P2SH format, so wallets that predate SegWit can still pay to it. Its prefix is `3`.
 
-Nested SegWit was launched around 2017 and it basically reduced the size of each Bitcoin transaction's data by isolating part of the transaction signature data from the main transaction data.
+```text
+┌────────────────────────────────────┐
+│ Public key (33 bytes)              │
+└──────────────────┬─────────────────┘
+                   │ SHA256, then RIPEMD160
+                   ▼
+┌────────────────────────────────────┐
+│ Public key hash (20 bytes)         │
+└──────────────────┬─────────────────┘
+                   │ wrap in a SegWit script (22 bytes)
+                   ▼
+┌────────────────────────────────────┐
+│ Redeem script: 0x00 0x14 + hash    │
+└──────────────────┬─────────────────┘
+                   │ SHA256, then RIPEMD160
+                   ▼
+┌────────────────────────────────────┐
+│ Script hash (20 bytes)             │
+└──────────────────┬─────────────────┘
+                   │ version 0x05 + Base58Check
+                   ▼
+┌────────────────────────────────────┐
+│ 3JvL6Ymt8MVWiCNHC7oWU6nLeHNJKLZGLN │
+└────────────────────────────────────┘
 
-Quick Facts
+To spend: the redeem script in the main data, signature +
+public key in the discounted witness. One input: about 91 vB.
+```
 
-- They have cheaper transaction fees than `Legacy addresses`. They use the P2SH format from 2012, the same format that made multi-signature addresses possible, which is why they start with `3`.
-- Nested SegWit addresses have cross compatibility meaning transactions can be carried out between Nested SegWit and other types of Bitcoin Addresses.
+### Quick facts
+
+- They're cheaper to spend from than `Legacy addresses`: about 91 vB per input instead of 148.
+- The P2SH format they borrow dates from 2012 and also made multi-signature addresses possible.
 - SegWit, which Nested SegWit addresses made usable by older wallets, fixed a bug called transaction malleability. That fix is what made the Lightning Network practical.
 
-### Native SegWit a.k.a pay-to-witness-public-key-hash (Bech32)
+## Native SegWit: Pay-to-Witness-Public-Key-Hash (Bech32)
 
-This type of Bitcoin address has a prefix of "bc1q" and it is an upgrade to the Nested SegWit. It is also compatible with most wallets and exchanges by default. Native SegWit has a primary focus on weight efficiency, which brings about a reduction in the weight of Bitcoin blocks and this weight reduction lets more transactions fit into each block, which enhances the network’s scalability and further lowers the transaction fees.
+Native SegWit drops the P2SH wrapper and puts the SegWit script straight into the output. Its prefix is `bc1q`, most wallets and exchanges support it, and its inputs are lighter than Nested SegWit ones (about 68 vB instead of 91), so fees drop further.
 
-Quick Facts
+```text
+┌──────────────────────────────────────────────┐
+│ Public key (33 bytes)                        │
+└───────────────────────┬──────────────────────┘
+                        │ SHA256, then RIPEMD160
+                        ▼
+┌──────────────────────────────────────────────┐
+│ Public key hash (20 bytes)                   │
+└───────────────────────┬──────────────────────┘
+                        │ Bech32: "bc" + version 0 ("q")
+                        ▼
+┌──────────────────────────────────────────────┐
+│ bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4   │
+└──────────────────────────────────────────────┘
+
+To spend: signature + public key, all in the discounted
+witness. One input: about 68 vB.
+```
+
+### Quick facts
 
 - Native SegWit Bitcoin addresses are written in lowercase by convention, which makes them easier to read. Their built-in checksum is what catches typos: change one character and wallets reject the address.
 
-### Taproot a.k.a Pay-to-Taproot (P2TR)
+## Taproot: Pay-to-Taproot (P2TR)
 
 `Taproot` is by far one of the coolest things to have ever happened to the Bitcoin ecosystem.
 
-This Bitcoin Address type has a prefix pf "bc1p" and is the cheapest address type to spend from in a standard single-signature wallet. Its outputs are slightly bigger, though, so an everyday payment costs about the same as with Native SegWit. Taproot (P2TR) is a new address format that was introduced in 2021 as an update to the Segwit address type. One major shift in the dynamics of bitcoin addresses via Taproot is that it implements the `Schnorr digital signature` which is a shift from the conventional `Elliptic curve digital signature algorithm` previous bitcoin address types have of used for years.
+Introduced in 2021 as SegWit version 1, Taproot addresses start with `bc1p`. They're the cheapest to spend from in a single-signature wallet (57.5 vB per input), though their outputs are slightly bigger, so an everyday payment costs about the same as Native SegWit. Taproot also swaps the `Elliptic Curve Digital Signature Algorithm (ECDSA)` older types use for `Schnorr signatures`.
 
-Quick Facts
+```text
+┌────────────────────────────────────────────────────────────────┐
+│ Public key (32 bytes) + optional script tree (MAST)            │
+└────────────────────────────────┬───────────────────────────────┘
+                                 │ tweak (mixes in the tree's root, if any)
+                                 ▼
+┌────────────────────────────────────────────────────────────────┐
+│ Output key (32 bytes)                                          │
+└────────────────────────────────┬───────────────────────────────┘
+                                 │ Bech32m: "bc" + version 1 ("p")
+                                 ▼
+┌────────────────────────────────────────────────────────────────┐
+│ bc1pmfr3p9j00pfxjh0zmgp99y8zftmd3s5pmedqhyptwy6lm87hf5sspknck9 │
+└────────────────────────────────────────────────────────────────┘
 
-- Taproot aims to make bitcoin transactions cheeper, more efficient, private and also unlocks the potential of smart contracts on the bitcoin network via a couple of new implementations one of which is a system called the `Merklized Abstract Syntax Trees (MAST)` which enables conditions placed on a transaction to be condensed and hashed into one script.
+To spend: one 64-byte Schnorr signature in the witness (or a
+script from the tree plus a proof). One input: about 57.5 vB.
+```
+
+### Quick facts
+
+- Taproot makes smart contracts cheaper and more private through `Merklized Abstract Syntax Trees (MAST)`: a coin's spending conditions are hashed into a tree, and you only reveal the branch you actually use.
 - The `Schnorr digital signatures` which Taproot makes use of allow several keys, and their signatures, to be combined into one. A multi-signature wallet spending this way looks exactly like a single-signature one on the blockchain, so simple and complex transactions become indistinguishable.
 
-Quick Link: [https://tara-annison.medium.com/what-are-taproot-mast-and-schnorr-signatures-b737dae20681](https://tara-annison.medium.com/what-are-taproot-mast-and-schnorr-signatures-b737dae20681)
+## Conclusion
 
-### Conclusion
+One key, four addresses: each upgrade moved more of the spending data into the discounted witness, taking the cost of one input from 148 vB with Legacy down to 57.5 vB with Taproot. That's the community-driven upgrade process at work. Which address type does your wallet use? Thanks for staying till the end.
 
-The best part about an open blockchain system is how it is community driven and so over time improvements are welcomed and accepted to further scale the network. So Which of the Bitcoin addresses would you be making use of?
-
-Thanks for staying till the end, Goodbye and see you in the next one.
-
-### Useful links
-
-Check out these links for further reading
+## Useful links
 
 - [Bitcoinbook](https://github.com/bitcoinbook/bitcoinbook)
 - [Soren Azorian | Demystifying Bitcoin Address Types: Legacy, SegWit, Native SegWit, and Taproot](https://www.linkedin.com/pulse/demystifying-bitcoin-address-types-legacy-segwit-native-soren-azorian/)
