@@ -47,7 +47,7 @@ Now bootstrap the project. `payjoin` is the PDK, and its `io` feature fetches th
 
 ```zsh
 cargo new pdk-receiver-demo && cd pdk-receiver-demo
-cargo add payjoin@1.2.0 --features io
+cargo add payjoin@=1.2.0 --features io
 cargo add corepc-client@0.17 --features client-sync
 cargo add reqwest@0.13
 cargo add tokio@1 --features full

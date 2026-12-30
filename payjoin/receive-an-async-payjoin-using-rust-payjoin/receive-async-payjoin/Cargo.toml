@@ -5,6 +5,6 @@ edition = "2024"
 
 [dependencies]
 corepc-client = { version = "0.17", features = ["client-sync"] }
-payjoin = { version = "1.2.0", features = ["io"] }
+payjoin = { version = "=1.2.0", features = ["io"] }
 reqwest = "0.13"
 tokio = { version = "1", features = ["full"] }

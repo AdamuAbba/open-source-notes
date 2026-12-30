@@ -171,7 +171,7 @@ script from the tree plus a proof). One input: about 57.5 vB.
 
 ## Conclusion
 
-One key, four addresses: each upgrade moved more of the spending data into the discounted witness, taking the cost of one input from 148 vB with Legacy down to 57.5 vB with Taproot. That's the community-driven upgrade process at work. Which address type does your wallet use? Thanks for staying till the end.
+One key, four addresses: SegWit moved the signature and public key into the discounted witness, and Taproot shrank the witness to one Schnorr signature, taking the cost of one input from 148 vB with Legacy down to 57.5 vB with Taproot. That's the community-driven upgrade process at work. Which address type does your wallet use? Thanks for staying till the end.
 
 ## Useful links
 

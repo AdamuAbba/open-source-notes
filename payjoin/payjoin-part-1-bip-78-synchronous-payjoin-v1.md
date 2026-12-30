@@ -118,7 +118,7 @@ A merchant running BTCPay Server can do that. Bob getting paid back by a friend 
 
 ## Conclusion
 
-BIP 78 poisons the common-input-ownership and change-round-amount heuristics with one extra input from the receiver, and the sender's checks protect her if he cheats. The price is a live payjoin endpoint, which keeps it at merchants. In [Part 2](./payjoin-part-2-bip-77-async-payjoin-v2.md), we'll see how BIP 77 removes that requirement.
+BIP 78 poisons the common-input-ownership and change-round-amount heuristics with one extra input from the receiver, and the sender's checks protect her if he cheats. The price is a live payjoin endpoint, which keeps it at merchants. [Build one](./receive-a-simple-payjoin-using-rust-payjoin/companion-article.md), or see how BIP 77 removes it in [Part 2](./payjoin-part-2-bip-77-async-payjoin-v2.md).
 
 ## Useful links
 

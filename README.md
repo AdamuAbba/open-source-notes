@@ -25,4 +25,6 @@ My notes, write-ups, and tutorials from learning Bitcoin, Lightning, and Bitcoin
 
 - [Payjoin Part 1: BIP 78, When the Receiver Chips In](./payjoin/payjoin-part-1-bip-78-synchronous-payjoin-v1.md)
 - [Payjoin Part 2: BIP 77, Payjoin Without a Server](./payjoin/payjoin-part-2-bip-77-async-payjoin-v2.md)
+- [Receive a Simple Payjoin Using Rust Payjoin](./payjoin/receive-a-simple-payjoin-using-rust-payjoin/companion-article.md)
 - [Receive an Async Payjoin Using Rust Payjoin](./payjoin/receive-an-async-payjoin-using-rust-payjoin/companion-article.md)
+- [Rust Typestate and Payjoin's State Machine: The Receiver as a Case Study](./payjoin/rust-typestate-and-payjoins-state-machine-the-receiver-as-a-case-study.md)
