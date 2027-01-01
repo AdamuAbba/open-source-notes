@@ -1,0 +1,8 @@
+{
+  "config": {
+    // Paragraphs are one line each, so line length says nothing about them
+    "MD013": false,
+    // The same heading may repeat under different sections, such as "Quick facts"
+    "MD024": { "siblings_only": true }
+  }
+}
