@@ -2,10 +2,10 @@
 // main.rs pulls this file in with `mod wallet;` and uses the trait below.
 
 use corepc_client::client_sync::v29::Client;
+use payjoin::ImplementationError;
 use payjoin::bitcoin::psbt::Input;
 use payjoin::bitcoin::{Address, Network, OutPoint, Script, TxIn, TxOut};
 use payjoin::receive::InputPair;
-use payjoin::ImplementationError;
 
 /// Small helpers that answer the receiver's questions using bitcoind
 pub trait ReceiverWallet {

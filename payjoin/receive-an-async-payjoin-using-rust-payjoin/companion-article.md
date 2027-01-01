@@ -58,15 +58,15 @@ Open `src/main.rs`, delete what's there, and start with the imports. The two con
 ```rust
 use std::time::Duration;
 
-use corepc_client::client_sync::v29::Client;
 use corepc_client::client_sync::Auth;
+use corepc_client::client_sync::v29::Client;
+use payjoin::ImplementationError;
 use payjoin::bitcoin::consensus::encode::serialize_hex;
 use payjoin::bitcoin::psbt::Input;
 use payjoin::bitcoin::{Address, Amount, Network, OutPoint, Script, TxIn, TxOut};
 use payjoin::persist::{InMemoryPersister, OptionalTransitionOutcome};
-use payjoin::receive::v2::{ReceiverBuilder, SessionEvent};
 use payjoin::receive::InputPair;
-use payjoin::ImplementationError;
+use payjoin::receive::v2::{ReceiverBuilder, SessionEvent};
 
 const OHTTP_RELAY: &str = "https://pj.benalleng.com";
 const DIRECTORY: &str = "https://payjo.in";
@@ -202,7 +202,9 @@ Before adding anything, the receiver runs the BIP 78 receiver checks. The PDK en
     // Validate the sender's proposal
     let proposal = proposal
         .check_broadcast_suitability(None, |tx| {
-            let result = bitcoind.test_mempool_accept(&[tx.clone()]).map_err(ImplementationError::new)?;
+            let result = bitcoind
+                .test_mempool_accept(std::slice::from_ref(tx))
+                .map_err(ImplementationError::new)?;
             Ok(result.0.first().is_some_and(|r| r.allowed))
         })
         .save(&persister)?;
@@ -223,7 +225,7 @@ Before adding anything, the receiver runs the BIP 78 receiver checks. The PDK en
 
 In order, these checks:
 
-- **Test the Original:** `testmempoolaccept` confirms it's broadcastable. We print it, because if the sender disappears we can broadcast it ourselves and still get paid.
+- **Test the Original:** `testmempoolaccept` confirms it's broadcastable. We print it, because if the sender disappears we can broadcast it ourselves and still get paid. `std::slice::from_ref(tx)` lends one transaction as a one-item list, because `testmempoolaccept` takes a list.
 - **Inputs not ours:** none of the sender's inputs should belong to us. This check now hands us an `OutPoint` instead of a script, so `owns_outpoint` looks up the funding transaction first.
 - **Inputs not seen before:** this guards against the UTXO probing attack. Returning `false` every time switches the protection off, so a real wallet must remember every input it has seen.
 - **Find our outputs:** we tell the library which outputs pay us.
@@ -237,10 +239,8 @@ Now we turn the payment into a Payjoin. We keep the outputs, and `try_preserving
     let proposal = proposal.commit_outputs().save(&persister)?;
     let candidate_inputs = bitcoind.input_pairs()?;
     let selected_input = proposal.try_preserving_privacy(candidate_inputs)?;
-    let proposal = proposal
-        .contribute_inputs(vec![selected_input])?
-        .commit_inputs()
-        .save(&persister)?;
+    let proposal =
+        proposal.contribute_inputs(vec![selected_input])?.commit_inputs().save(&persister)?;
     let proposal = proposal.apply_fee_range(None, None).save(&persister)?;
 ```
 
@@ -258,12 +258,8 @@ Now we turn the payment into a Payjoin. We keep the outputs, and `try_preserving
         .save(&persister)?;
 
     let (req, ctx) = proposal.create_post_request(OHTTP_RELAY)?;
-    let res = http
-        .post(req.url)
-        .header("Content-Type", req.content_type)
-        .body(req.body)
-        .send()
-        .await?;
+    let res =
+        http.post(req.url).header("Content-Type", req.content_type).body(req.body).send().await?;
     let txid = proposal.psbt().clone().extract_tx_unchecked_fee_rate().compute_txid();
     let mut monitor = proposal.process_response(&res.bytes().await?, ctx).save(&persister)?;
     println!("Payjoin proposal sent. Waiting for the sender to broadcast {txid}...");

@@ -91,8 +91,8 @@ Open `src/main.rs`, delete what's there, and start with the imports.
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use corepc_client::client_sync::v29::Client;
 use corepc_client::client_sync::Auth;
+use corepc_client::client_sync::v29::Client;
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -102,13 +102,13 @@ use hyper_util::rt::TokioIo;
 use payjoin::bitcoin::consensus::encode::serialize_hex;
 use payjoin::bitcoin::psbt::Input;
 use payjoin::bitcoin::{Address, Amount, Network, OutPoint, Script, TxIn, TxOut};
-use payjoin::receive::v1::{build_v1_pj_uri, Headers, PayjoinProposal, UncheckedOriginalPayload};
+use payjoin::receive::v1::{Headers, PayjoinProposal, UncheckedOriginalPayload, build_v1_pj_uri};
 use payjoin::receive::{Error, InputPair, JsonReply};
 use payjoin::{ImplementationError, OutputSubstitution};
 use tokio::net::TcpListener;
-use tokio_rustls::rustls::pki_types::PrivateKeyDer;
-use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::TlsAcceptor;
+use tokio_rustls::rustls::ServerConfig;
+use tokio_rustls::rustls::pki_types::PrivateKeyDer;
 
 const ENDPOINT: &str = "https://localhost:3010";
 ```
@@ -168,9 +168,8 @@ A real shop has a certificate from a public authority. On regtest we generate a 
         let seen_inputs = seen_inputs.clone();
         tokio::spawn(async move {
             let Ok(stream) = tls.accept(stream).await else { return };
-            let service = service_fn(move |req| {
-                handle_request(req, bitcoind.clone(), seen_inputs.clone())
-            });
+            let service =
+                service_fn(move |req| handle_request(req, bitcoind.clone(), seen_inputs.clone()));
             let _ = http1::Builder::new().serve_connection(TokioIo::new(stream), service).await;
         });
     }
@@ -293,7 +292,9 @@ fn build_proposal(
 ) -> Result<PayjoinProposal, Error> {
     let proposal = UncheckedOriginalPayload::from_request(body, query, headers)?;
     let proposal = proposal.check_broadcast_suitability(None, |tx| {
-        let result = bitcoind.test_mempool_accept(&[tx.clone()]).map_err(ImplementationError::new)?;
+        let result = bitcoind
+            .test_mempool_accept(std::slice::from_ref(tx))
+            .map_err(ImplementationError::new)?;
         Ok(result.0.first().is_some_and(|r| r.allowed))
     })?;
 
@@ -302,17 +303,19 @@ fn build_proposal(
         serialize_hex(&proposal.extract_tx_to_schedule_broadcast())
     );
 
-    let proposal = proposal.check_inputs_not_owned(&mut |outpoint| bitcoind.owns_outpoint(outpoint))?;
+    let proposal =
+        proposal.check_inputs_not_owned(&mut |outpoint| bitcoind.owns_outpoint(outpoint))?;
     // insert returns false if the set already held this input, which means we've seen it before
     let proposal = proposal.check_no_inputs_seen_before(&mut |outpoint| {
         Ok(!seen_inputs.lock().expect("lock not poisoned").insert(*outpoint))
     })?;
-    let proposal = proposal.identify_receiver_outputs(&mut |script| bitcoind.owns_script(script))?;
+    let proposal =
+        proposal.identify_receiver_outputs(&mut |script| bitcoind.owns_script(script))?;
 ```
 
 These include Part 1's defences against the UTXO probing attack:
 
-- **`check_broadcast_suitability`** runs `testmempoolaccept`, so a probe has to be a real, broadcastable payment.
+- **`check_broadcast_suitability`** runs `testmempoolaccept`, so a probe has to be a real, broadcastable payment. `std::slice::from_ref(tx)` lends one transaction as a one-item list, because `testmempoolaccept` takes a list.
 - **`check_inputs_not_owned`** stops Alice tricking Bob into signing his own input.
 - **`check_no_inputs_seen_before`** refuses inputs Bob has already been shown. When I posted the same Original twice, the first POST returned a Payjoin proposal and the second `original-psbt-rejected`.
 - **`identify_receiver_outputs`** finds which output pays Bob.
