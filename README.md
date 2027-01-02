@@ -28,3 +28,9 @@ My notes, write-ups, and tutorials from learning Bitcoin, Lightning, and Bitcoin
 - [Receive a Simple Payjoin Using Rust Payjoin](./payjoin/receive-a-simple-payjoin-using-rust-payjoin/companion-article.md)
 - [Receive an Async Payjoin Using Rust Payjoin](./payjoin/receive-an-async-payjoin-using-rust-payjoin/companion-article.md)
 - [Rust Typestate and Payjoin's State Machine: The Receiver as a Case Study](./payjoin/rust-typestate-and-payjoins-state-machine-the-receiver-as-a-case-study.md)
+
+---
+
+## License
+
+Use the articles and code however you like, no need to ask. Everything here, prose included, is under the [MIT License](./LICENSE). The one condition is that copies keep its copyright and license notice.
