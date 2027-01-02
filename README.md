@@ -31,6 +31,12 @@ My notes, write-ups, and tutorials from learning Bitcoin, Lightning, and Bitcoin
 
 ---
 
+## Found a mistake?
+
+I'm still learning, so if you find an error in any article or note, please [open an issue](https://github.com/AdamuAbba/open-source-notes/issues/new) so I can fix it and learn from you. [CONTRIBUTING.md](./CONTRIBUTING.md) has the details.
+
+---
+
 ## License
 
 Use the articles and code however you like, no need to ask. Everything here, prose included, is under the [MIT License](./LICENSE). The one condition is that copies keep its copyright and license notice.
